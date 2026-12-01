@@ -87,14 +87,76 @@ function monthsUntilExam(examDateStr: string): number | null {
   return null
 }
 
-// Col V ("Bạn đã từng học IELTS bao giờ chưa?") is free text, not a Yes/No field.
-// Strip common Vietnamese filler/pronoun prefixes, then check if what remains
-// starts with a negation word ("chưa", "không", "ko") → treated as "hasn't studied".
-function hasStudiedIeltsBefore(ieltsStudied: string): boolean {
-  const text = ieltsStudied.trim().toLowerCase()
-  if (!text) return false
-  const stripped = text.replace(/^(dạ\s+|em\s+|e\s+|con\s+|mình\s+|tôi\s+)+/, '')
-  return !/^(chưa|không|ko)\b/.test(stripped)
+// ── "Đã học IELTS thật sự chưa?" ───────────────────────────────────────────
+// Cột V ("Bạn đã từng học IELTS bao giờ chưa?") và AF ("…đã từng thi IELTS…?") là chữ tự do.
+// Luật thầy chốt 01/12/2026 cho em thi trong 5–6 tháng: chỉ tính là ĐÃ HỌC khi
+//   • học IELTS (trung tâm/lớp) từ 3 tháng trở lên, hoặc
+//   • đã thi IELTS thật (có điểm / "thi rồi"; thi thử không tính).
+// KHÔNG tính: tự học (YouTube, tại nhà), học vài buổi, dưới 3 tháng, trả lời mơ hồ "Có"/"Dạ rồi ạ".
+
+const LEAD_FILLER = /^((dạ|da|em|e|con|cháu|mình|tôi|tớ|đã)[\s,.!]+)+/u
+// "chx", "chuw", "ch ạ"… là cách gõ tắt/gõ nhầm của "chưa"
+const NEGATIVE_START = /^(chưa|chua|chx|chuw|chauw|ch|không|khong|ko|k|no)(?=$|[\s.,;:!?()\-–])/u
+const SELF_STUDY = /tự\s*học|youtube|trên\s*mạng|qua\s*mạng/u
+const TAUGHT_BY_SOMEONE = /trung\s*tâm|center|khóa|khoá|thầy|cô(?=$|[\s.,])|gia\s*sư|lớp\s*học|course/u
+
+const WORD_NUM: Record<string, number> = {
+  'một': 1, 'hai': 2, 'ba': 3, 'bốn': 4, 'sáu': 6, 'bảy': 7, 'tám': 8, 'chín': 9, 'mười': 10,
+}
+const NUM = '(\\d+(?:[.,]\\d+)?|một|hai|ba|bốn|sáu|bảy|tám|chín|mười)'
+
+function cleanAnswer(raw: string): string {
+  return (raw || '').normalize('NFC').trim().toLowerCase().replace(LEAD_FILLER, '')
+}
+
+function toNum(s: string): number {
+  return WORD_NUM[s] ?? parseFloat(s.replace(',', '.'))
+}
+
+/** Ước tính số tháng đã học IELTS từ câu trả lời tự do. 0 = không đọc ra được. */
+export function monthsStudiedIelts(raw: string, now: Date = new Date()): number {
+  const t = cleanAnswer(raw)
+  let best = 0
+  const take = (m: number) => { if (Number.isFinite(m) && m > best) best = m }
+
+  if (/nửa\s*năm/u.test(t)) take(6)
+  // "2 năm", "gần 2 năm", "1,5 năm" — bỏ "tháng 10 năm 2025" (năm theo sau là số) và "lớp 10 năm…"
+  for (const m of t.matchAll(new RegExp(`(?<!(?:lớp|tháng|t)\\s*)${NUM}\\s*năm(?!\\s*\\d)`, 'gu'))) take(toNum(m[1]) * 12)
+  // "3 tháng", "hơn 1 tháng"
+  for (const m of t.matchAll(new RegExp(`${NUM}\\s*tháng`, 'gu'))) take(toNum(m[1]))
+  // "học từ tháng 10 năm 2025", "bắt đầu học từ t7/2025"
+  for (const m of t.matchAll(/(?:từ|bắt\s*đầu)\D{0,15}?(?:tháng|t)\s*(\d{1,2})\s*(?:[/\-.]|năm|\s)\s*(\d{4})/gu)) {
+    take((now.getFullYear() - parseInt(m[2])) * 12 + (now.getMonth() + 1 - parseInt(m[1])))
+  }
+  // "học từ năm 2024"
+  for (const m of t.matchAll(/(?:từ|bắt\s*đầu)\D{0,10}?năm\s*(\d{4})/gu)) take((now.getFullYear() - parseInt(m[1])) * 12)
+  // "năm 2023-2024"
+  for (const m of t.matchAll(/(\d{4})\s*[-–]\s*(\d{4})/gu)) {
+    const a = parseInt(m[1]), b = parseInt(m[2])
+    if (a >= 2000 && b > a) take((b - a) * 12)
+  }
+  return best
+}
+
+/** Cột AF: đã thi IELTS thật (không phải thi thử)? */
+export function hasTakenRealIeltsExam(raw: string): boolean {
+  const t = cleanAnswer(raw)
+  if (!/[\p{L}\d]/u.test(t)) return false
+  if (NEGATIVE_START.test(t)) return false
+  if (/thử|test|mock/u.test(t)) return false
+  return true
+}
+
+/** Luật 5–6 tháng: đã học IELTS ≥3 tháng (không phải tự học) hoặc đã thi IELTS thật. */
+export function hasSeriousIeltsBackground(ieltsStudied: string, ieltsTested: string, now: Date = new Date()): boolean {
+  if (hasTakenRealIeltsExam(ieltsTested)) return true
+
+  const t = cleanAnswer(ieltsStudied)
+  if (!t || NEGATIVE_START.test(t)) return false
+  // Cột V có ghi đã thi thật và có điểm: "Thi 2019 được 6.0", "đã học và đạt 6.5"
+  if (!/thử/u.test(t) && /(?:thi|đạt)[^\n]{0,30}?\b[3-9][.,][05]\b/u.test(t)) return true
+  if (SELF_STUDY.test(t) && !TAUGHT_BY_SOMEONE.test(t)) return false
+  return monthsStudiedIelts(t, now) >= 3
 }
 
 // Manual override typed by the teacher in the "BÀI TEST CHỈ ĐỊNH" column.
@@ -134,8 +196,11 @@ export function determineTestLevel(student: StudentRecord): TestLevel {
   // Primary rule: exam coming up within 4 months → full test (Test 3) immediately
   if (months !== null && months <= 4) return 3
 
-  // Also qualifies for Test 3: exam within 5–6 months AND already studied IELTS elsewhere
-  if (months !== null && months <= 6 && hasStudiedIeltsBefore(student.ieltsStudied)) return 3
+  // Thi trong 5–6 tháng (luật thầy chốt 01/12/2026): đã học IELTS ≥3 tháng hoặc đã thi thật → bài đầy đủ,
+  // còn lại → bài 2 cho tất cả, không xét trình độ tự khai.
+  if (months !== null && months <= 6) {
+    return hasSeriousIeltsBackground(student.ieltsStudied, student.ieltsTested) ? 3 : 2
+  }
 
   // Theo trình độ tự khai + lớp (Long 17/11/2026):
   //   mất gốc / cơ bản → 3-4 · khá / giỏi hoặc đang học lớp 11 → 5-6 · còn lại (trung bình, lớp 10/12, đi làm) → 4-5
