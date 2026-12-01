@@ -196,10 +196,11 @@ export function determineTestLevel(student: StudentRecord): TestLevel {
   // Primary rule: exam coming up within 4 months → full test (Test 3) immediately
   if (months !== null && months <= 4) return 3
 
-  // Thi trong 5–6 tháng (luật thầy chốt 01/12/2026): đã học IELTS ≥3 tháng hoặc đã thi thật → bài đầy đủ,
-  // còn lại → bài 2 cho tất cả, không xét trình độ tự khai.
+  // Thi trong 5–6 tháng (luật thầy chốt 01/12/2026): đã học IELTS ≥3 tháng hoặc đã thi thật → Test full,
+  // còn lại → bài xếp lớp 5-6 cho tất cả (bài thay Partial test cũ), không xét trình độ tự khai.
+  // Cấp 2 đã rẽ sang 3-4 ở trên nên không tới đây.
   if (months !== null && months <= 6) {
-    return hasSeriousIeltsBackground(student.ieltsStudied, student.ieltsTested) ? 3 : 2
+    return hasSeriousIeltsBackground(student.ieltsStudied, student.ieltsTested) ? 3 : 56
   }
 
   // Theo trình độ tự khai + lớp (Long 17/11/2026):
