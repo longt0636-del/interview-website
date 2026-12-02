@@ -9,7 +9,7 @@ import { useRouter } from 'next/navigation'
 import { ReadingListeningExercise } from '@/components/test-exercise/ReadingListeningExercise'
 import { DraftRestoredBanner } from '@/components/test-exercise/DraftRestoredBanner'
 import { PromiseResubmit } from '@/components/ui/promise-resubmit'
-import { BookOpenIcon, HeadphonesIcon, PencilSquareIcon, MicIcon, WarningIcon } from '@/components/ui/icons'
+import { BookOpenIcon, ClipboardCheckIcon, HeadphonesIcon, PencilSquareIcon, MicIcon, WarningIcon } from '@/components/ui/icons'
 import { isAnswerCorrect } from '@/components/test-exercise/normalize'
 import { SpeakingRecorder } from './SpeakingRecorder'
 import type { TestSection } from '@/lib/test2-content'
@@ -30,6 +30,9 @@ const GROUPS: Record<number, Record<string, number[]>> = {
   45: { 'thi-kho': [18, 21, 23] },
   451: { m2: [47, 48, 49], m3: [50, 51, 52], m4: [53, 54, 55] },
 }
+
+// Bài 5-6 làm tốt Nghe + Đọc → nộp xong chuyển thẳng sang /test/561; trang đó đọc khoá này để báo "bài chính đã nộp".
+const MOI_PHAN_THEM_KEY = 'xepLopMoiPhanThem'
 
 function answerKey(section: TestSection): Record<number, string[]> {
   const key: Record<number, string[]> = {}
@@ -62,6 +65,8 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
   const [restoredAt, setRestoredAt] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  // Vừa nộp bài 5-6 với Nghe + Đọc cao → được chuyển sang đây (chỉ trang 561 dùng).
+  const [moi, setMoi] = useState<{ nghe: string; doc: string } | null>(null)
 
   const phone = student?.studentPhone ?? ''
 
@@ -70,6 +75,14 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
   useEffect(() => {
     const info = loadStudentInfo()
     if (info) setStudent(info)
+    if (code === 561) {
+      try {
+        const m = JSON.parse(sessionStorage.getItem(MOI_PHAN_THEM_KEY) || 'null')
+        if (m && (m.phone || '') === (info?.studentPhone || '')) setMoi({ nghe: m.nghe || '', doc: m.doc || '' })
+      } catch {
+        // khoá hỏng thì bỏ qua, trang vẫn làm bài bình thường
+      }
+    }
     const d = loadDraft(code, info?.studentPhone ?? '')
     if (d && (Object.keys(d.exercises || {}).length || Object.keys(d.open || {}).length || Object.keys(d.speaking || {}).length)) {
       setScores(d.scores || {})
@@ -214,7 +227,17 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
       if (!res.ok) throw new Error()
       const data = await res.json()
       clearDraft(code, phone)
+      if (code === 561) sessionStorage.removeItem(MOI_PHAN_THEM_KEY)
       sessionStorage.setItem('testResult', JSON.stringify(data))
+      // Bài 5-6 Nghe + Đọc cao (Long 02/12/2026): không chờ thầy chấm Viết/Nói, mời làm tiếp phần thêm 20 phút ngay.
+      if (code === 56 && data.moiPhanThem) {
+        sessionStorage.setItem(
+          MOI_PHAN_THEM_KEY,
+          JSON.stringify({ nghe: fmt(p.categories.nghe), doc: fmt(p.categories.doc), phone: student?.studentPhone || '' })
+        )
+        router.push('/test/561')
+        return
+      }
       router.push('/result')
     } catch {
       setError('Lỗi khi nộp bài. Bài làm vẫn còn trên máy, bạn bấm Nộp lại sau ít phút nhé.')
@@ -338,6 +361,26 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
           )}
         </div>
 
+        {moi && (
+          <div role="status" className="rounded-2xl p-5 mb-6" style={{ background: 'var(--mint)', color: 'var(--navy)' }}>
+            <p className="font-semibold flex items-center gap-2">
+              <ClipboardCheckIcon className="w-5 h-5 shrink-0" />
+              Bài chính đã nộp cho thầy cô
+            </p>
+            <p className="text-sm mt-2 leading-relaxed">
+              Em làm rất tốt: Nghe <strong className="font-mono">{moi.nghe}</strong>, Đọc{' '}
+              <strong className="font-mono">{moi.doc}</strong>. Thầy cô mời em làm tiếp phần thêm khoảng 20 phút ngay bây giờ
+              để biết em có thể học lớp cao hơn không. Phần này khó hơn bài chính, sai nhiều cũng không sao.
+            </p>
+            <a
+              href="/result"
+              className="inline-flex items-center min-h-[44px] mt-2 text-sm font-medium underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 rounded"
+            >
+              Để lúc khác, xem kết quả bài chính
+            </a>
+          </div>
+        )}
+
         {restoredAt > 0 && <DraftRestoredBanner savedAt={restoredAt} onDiscard={discardDraft} />}
 
         <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-5 mb-6">
@@ -346,7 +389,11 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
             {test.intro.map((t) => (
               <li key={t}>{t}</li>
             ))}
-            <li>Phần Nghe, Đọc, trắc nghiệm: bấm vào từng thẻ, làm xong bấm &quot;Hoàn thành&quot;. Phần viết và ghi âm làm ngay trên trang này.</li>
+            {test.parts.some((p) => p.type === 'open') || test.speaking.length > 0 ? (
+              <li>Phần Nghe, Đọc, trắc nghiệm: bấm vào từng thẻ, làm xong bấm &quot;Hoàn thành&quot;. Phần viết và ghi âm làm ngay trên trang này.</li>
+            ) : (
+              <li>Bấm vào từng thẻ, làm xong bấm &quot;Hoàn thành&quot;, rồi bấm nút Nộp ở cuối trang.</li>
+            )}
           </ul>
         </div>
 

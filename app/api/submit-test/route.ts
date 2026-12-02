@@ -134,6 +134,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       suggestedClass,
+      // Bài 5-6: Nghe + Đọc cao → trang làm bài chuyển thẳng sang phần thêm 20 phút (Long 02/12/2026).
+      moiPhanThem: xepLop?.moiPhanThem === true,
       specialNotice: specialNotice || null,
       levelFeedback,
       writingFeedback: {

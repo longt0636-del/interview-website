@@ -22,7 +22,12 @@ export interface GoiY {
   suggestedClass: string
   detail: string
   feedback: LevelFeedback
+  /** Bài 5-6 làm trọn phần máy chấm, Nghe ≥ 13/15 và Đọc ≥ 10/13 → web mời làm tiếp phần thêm 20 phút ngay (Long 02/12/2026). */
+  moiPhanThem?: boolean
 }
+
+/** Ngưỡng mời làm phần thêm 5-6 — chỉ xét Nghe + Đọc, không chờ thầy chấm Viết/Nói (Long 02/12/2026). */
+export const PHAN_THEM_56 = { nghe: 13, doc: 10 }
 
 const NT = 'IELTS Nền Tảng (Trình độ 3-4)'
 const CB = 'IELTS Căn Bản (Trình độ 4-5)'
@@ -44,6 +49,7 @@ export function goiYXepLop(p: XepLopPayload): GoiY {
   })
   let lop = CB
   let note = ''
+  let moiPhanThem = false
   let feedback: LevelFeedback = { headline: 'Kết quả đã ghi nhận', detail: 'Thầy cô sẽ xem phần Viết và Nói rồi gọi tư vấn lớp phù hợp.' }
 
   if (p.code === 34) {
@@ -81,9 +87,10 @@ export function goiYXepLop(p: XepLopPayload): GoiY {
       lop = CB
       note = 'Nghe và Đọc đều thấp: nghiêng về Căn Bản (xem Task 2 trước khi chốt)'
       feedback = { headline: 'Nên vững thêm nền', detail: 'Em nên học lớp Căn Bản trước để chắc ngữ pháp và kỹ năng, rồi lên Complete IELTS.' }
-    } else if (l >= 13 && r >= 10) {
-      note = 'Nghe + Đọc cao: xem Task 2, cân nhắc phần thêm 20 phút (khối Task 1 / khoá 6-7)'
-      feedback = { headline: 'Trình độ khá', detail: 'Em làm rất tốt phần Nghe và Đọc. Thầy cô xem bài viết rồi có thể gửi thêm phần nâng cao.' }
+    } else if (l >= PHAN_THEM_56.nghe && r >= PHAN_THEM_56.doc) {
+      moiPhanThem = true
+      note = 'Nghe + Đọc cao: web đã mời làm tiếp phần thêm 20 phút ngay sau bài chính (xem cột phần thêm; khối Task 1 / khoá 6-7)'
+      feedback = { headline: 'Trình độ khá', detail: 'Em làm rất tốt phần Nghe và Đọc. Thầy cô xem thêm bài viết và phần thêm để chọn lớp vừa sức nhất.' }
     } else if (l >= 11 && r >= 8) {
       note = 'ngang lớp đang học sau Term Test 1: vào lớp Kỳ 2 nếu Task 2 ≥ 5.5'
       feedback = { headline: 'Sẵn sàng học Complete IELTS', detail: 'Em có thể theo lớp Complete IELTS, có thể vào lớp đang học nếu bài viết tốt.' }
@@ -118,10 +125,11 @@ export function goiYXepLop(p: XepLopPayload): GoiY {
   const thieu = p.chuaLam ?? 0
   if (thieu > 0) {
     // Bài nộp dở: không kết luận trình độ cho em từ phần chưa làm; lớp đề xuất = cấp của chính bài này.
+    moiPhanThem = false
     lop = p.code === 34 ? NT : p.code === 56 || p.code === 561 ? CI : CB
     note = `chưa làm ${thieu} phần máy chấm — gợi ý CHƯA CHẮC, thầy xem bài trước khi chốt`
     feedback = { headline: 'Thầy cô đã nhận bài', detail: 'Bài của em chưa làm hết các phần. Thầy cô sẽ xem phần em đã làm rồi gọi tư vấn lớp phù hợp.' }
   }
   const detail = `${parts.join(' · ')} | Gợi ý tạm: ${lop}${note ? ` — ${note}` : ''} | Viết, Nói, chép chính tả, sửa lỗi, dịch: thầy chấm`
-  return { suggestedClass: lop, detail, feedback }
+  return { suggestedClass: lop, detail, feedback, moiPhanThem }
 }
