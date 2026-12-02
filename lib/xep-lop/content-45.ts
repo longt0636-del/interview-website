@@ -9,7 +9,7 @@ export const TEST_45: XepLopTest = {
  "intro": [
   "Bài này giúp thầy cô biết em hợp với lớp nào, em vào được lớp đang học hay nên đợi lớp mới, và em cần luyện thêm phần nào.",
   "Khoảng 45 phút: Nghe + chép chính tả 13 phút · Ngữ pháp 9 phút · Từ vựng 6 phút · Viết 15 phút · Nói 2 phút (ghi âm).",
-  "Không dùng từ điển, Google Dịch hay hỏi người khác. Làm tốt phần này, thầy cô có thể gửi em thêm phần nâng cao khoảng 15 phút."
+  "Không dùng từ điển, Google Dịch hay hỏi người khác. Làm tốt phần này, nộp xong em được mời làm tiếp phần nâng cao khoảng 15 phút."
  ],
  "parts": [
   {

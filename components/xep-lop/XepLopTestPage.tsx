@@ -404,7 +404,12 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
             <p className="text-sm mt-2 leading-relaxed">
               {moi.diem && (
                 <>
-                  Em làm rất tốt: <strong className="font-mono">{moi.diem}</strong>.{' '}
+                  Em làm rất tốt:{' '}
+                  <strong>
+                    {/* chỉ con số dùng phông số; chữ tiếng Việt dùng phông thường cho dấu khỏi lệch */}
+                    {moi.diem.split(/(\d+\/\d+)/).map((t, i) => (i % 2 ? <span key={i} className="font-mono">{t}</span> : t))}
+                  </strong>
+                  .{' '}
                 </>
               )}
               {LOI_MOI[code][1]}
