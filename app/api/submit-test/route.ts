@@ -23,6 +23,12 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json()
 
+    // Bài nộp không có cả tên lẫn SĐT (không phải học sinh thật) → từ chối, không ghi sổ, không gửi thư (02/12/2026:
+    // một lần dò máy gửi bài rỗng đã tạo 7 dòng trống + 7 thư "[Học viên mới]" không tên).
+    if (!String(body?.studentName || '').trim() && !String(body?.studentPhone || '').trim()) {
+      return NextResponse.json({ error: 'Thiếu họ tên và số điện thoại.' }, { status: 400 })
+    }
+
     // Look up student to get exam date, target band, level (needed for class logic + email)
     const studentRecord = await findStudent(body.studentName || '', body.studentPhone || '')
     const examDate    = studentRecord?.examDate   || ''
