@@ -31,8 +31,35 @@ const GROUPS: Record<number, Record<string, number[]>> = {
   451: { m2: [47, 48, 49], m3: [50, 51, 52], m4: [53, 54, 55] },
 }
 
-// Bài 5-6 làm tốt Nghe + Đọc → nộp xong chuyển thẳng sang /test/561; trang đó đọc khoá này để báo "bài chính đã nộp".
-const MOI_PHAN_THEM_KEY = 'xepLopMoiPhanThem'
+// Em đạt ngưỡng → nộp xong chuyển thẳng sang bài làm tiếp (Long 02/12/2026): 3-4 → bài 4-5 · 4-5 → phần nâng cao ·
+// 5-6 → phần thêm. Trang bài làm tiếp đọc khoá này để báo "bài vừa rồi đã nộp" + điểm.
+const MOI_PHAN_THEM_KEY = 'xepLopMoiTiep'
+
+interface MoiTiep {
+  target: number // bài được mời: 45 / 451 / 561
+  from: number // bài vừa nộp: 34 / 45 / 56
+  diem: string // "Nghe 15/15, Đọc 11/13"
+  phone: string
+}
+
+// Lời mời theo bài được mời: [tiêu đề, câu mời, chữ của nút "để lúc khác"].
+const LOI_MOI: Record<number, [string, string, string]> = {
+  561: [
+    'Bài chính đã nộp cho thầy cô',
+    'Thầy cô mời em làm tiếp phần thêm khoảng 10 phút ngay bây giờ: viết overview và thân bài cho một biểu đồ Task 1, để biết em theo được lớp đang học Task 1 không. Viết chưa xong vẫn nộp được.',
+    'Để lúc khác, xem kết quả bài chính',
+  ],
+  451: [
+    'Bài chính đã nộp cho thầy cô',
+    'Thầy cô mời em làm tiếp phần nâng cao khoảng 15 phút ngay bây giờ (Nghe, Ngữ pháp, Dịch và 1 câu Nói), để biết em vào được lớp Căn Bản đang học ở đoạn nào.',
+    'Để lúc khác, xem kết quả bài chính',
+  ],
+  45: [
+    'Bài Nền Tảng đã nộp cho thầy cô',
+    'Thầy cô mời em làm tiếp bài Căn Bản khoảng 45 phút, để biết em học được lớp cao hơn không. Em có thể nghỉ vài phút rồi mới bắt đầu, bài làm tự lưu trên máy.',
+    'Để lúc khác, xem kết quả bài Nền Tảng',
+  ],
+}
 
 function answerKey(section: TestSection): Record<number, string[]> {
   const key: Record<number, string[]> = {}
@@ -65,8 +92,8 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
   const [restoredAt, setRestoredAt] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  // Vừa nộp bài 5-6 với Nghe + Đọc cao → được chuyển sang đây (chỉ trang 561 dùng).
-  const [moi, setMoi] = useState<{ nghe: string; doc: string } | null>(null)
+  // Vừa nộp bài trước với điểm đạt ngưỡng → được chuyển sang đây.
+  const [moi, setMoi] = useState<MoiTiep | null>(null)
 
   const phone = student?.studentPhone ?? ''
 
@@ -75,13 +102,11 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
   useEffect(() => {
     const info = loadStudentInfo()
     if (info) setStudent(info)
-    if (code === 561) {
-      try {
-        const m = JSON.parse(sessionStorage.getItem(MOI_PHAN_THEM_KEY) || 'null')
-        if (m && (m.phone || '') === (info?.studentPhone || '')) setMoi({ nghe: m.nghe || '', doc: m.doc || '' })
-      } catch {
-        // khoá hỏng thì bỏ qua, trang vẫn làm bài bình thường
-      }
+    try {
+      const m = JSON.parse(sessionStorage.getItem(MOI_PHAN_THEM_KEY) || 'null') as MoiTiep | null
+      if (m && m.target === code && (m.phone || '') === (info?.studentPhone || '')) setMoi(m)
+    } catch {
+      // khoá hỏng thì bỏ qua, trang vẫn làm bài bình thường
     }
     const d = loadDraft(code, info?.studentPhone ?? '')
     if (d && (Object.keys(d.exercises || {}).length || Object.keys(d.open || {}).length || Object.keys(d.speaking || {}).length)) {
@@ -222,20 +247,23 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
             .join('\n'),
           xepLop: p,
           missingParts: missing,
+          // Câu trả lời từng ô viết (máy chủ cần phần dịch bài 3-4 để AI chấm nháp).
+          openAnswers: open,
+          // Bài này làm tiếp ngay sau bài nào (máy chủ ghi nối vào cột phần thêm, không đè điểm bài trước).
+          noiTiep: moi ? moi.from : undefined,
         }),
       })
       if (!res.ok) throw new Error()
       const data = await res.json()
       clearDraft(code, phone)
-      if (code === 561) sessionStorage.removeItem(MOI_PHAN_THEM_KEY)
+      sessionStorage.removeItem(MOI_PHAN_THEM_KEY)
       sessionStorage.setItem('testResult', JSON.stringify(data))
-      // Bài 5-6 Nghe + Đọc cao (Long 02/12/2026): không chờ thầy chấm Viết/Nói, mời làm tiếp phần thêm 20 phút ngay.
-      if (code === 56 && data.moiPhanThem) {
-        sessionStorage.setItem(
-          MOI_PHAN_THEM_KEY,
-          JSON.stringify({ nghe: fmt(p.categories.nghe), doc: fmt(p.categories.doc), phone: student?.studentPhone || '' })
-        )
-        router.push('/test/561')
+      // Đạt ngưỡng (Long 02/12/2026): không chờ thầy chấm tay, chuyển thẳng sang bài làm tiếp.
+      const target = Number(data.moiTiep) || 0
+      if (target && LOI_MOI[target]) {
+        const m: MoiTiep = { target, from: code, diem: String(data.moiTiepDiem || ''), phone: student?.studentPhone || '' }
+        sessionStorage.setItem(MOI_PHAN_THEM_KEY, JSON.stringify(m))
+        router.push(`/test/${target}`)
         return
       }
       router.push('/result')
@@ -367,23 +395,25 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
           )}
         </div>
 
-        {moi && (
+        {moi && LOI_MOI[code] && (
           <div role="status" className="rounded-2xl p-5 mb-6" style={{ background: 'var(--mint)', color: 'var(--navy)' }}>
             <p className="font-semibold flex items-center gap-2">
               <ClipboardCheckIcon className="w-5 h-5 shrink-0" />
-              Bài chính đã nộp cho thầy cô
+              {LOI_MOI[code][0]}
             </p>
             <p className="text-sm mt-2 leading-relaxed">
-              Em làm rất tốt: Nghe <strong className="font-mono">{moi.nghe}</strong>, Đọc{' '}
-              <strong className="font-mono">{moi.doc}</strong>. Thầy cô mời em làm tiếp phần thêm khoảng 10 phút ngay bây giờ:
-              viết overview và thân bài cho một biểu đồ Task 1, để biết em theo được lớp đang học Task 1 không. Viết chưa xong
-              vẫn nộp được.
+              {moi.diem && (
+                <>
+                  Em làm rất tốt: <strong className="font-mono">{moi.diem}</strong>.{' '}
+                </>
+              )}
+              {LOI_MOI[code][1]}
             </p>
             <a
               href="/result"
               className="inline-flex items-center min-h-[44px] mt-2 text-sm font-medium underline underline-offset-2 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 rounded"
             >
-              Để lúc khác, xem kết quả bài chính
+              {LOI_MOI[code][2]}
             </a>
           </div>
         )}

@@ -9,7 +9,8 @@ import {
   getLevelFeedback,
   estimateGradeFromDOB,
 } from '@/lib/test-logic'
-import { goiYXepLop } from '@/lib/xep-lop/goi-y'
+import { goiYXepLop, LEN_45_TU_34, type XepLopPayload } from '@/lib/xep-lop/goi-y'
+import { chamDich34, type KetQuaDich } from '@/lib/xep-lop/cham-dich'
 
 // 26/10/2026: trên Cloudflare không có khoá Resend — email gửi bằng Gmail của thầy (xem sendMail trong lib/email.ts).
 // Trước đây chỉ kiểm khoá Resend nên từ lúc chuyển sang Cloudflare email kết quả bị bỏ qua.
@@ -36,7 +37,24 @@ export async function POST(req: NextRequest) {
     const gradeEstimate = estimateGradeFromDOB(dob)
 
     // Bài xếp lớp theo cấp (17/11/2026): gợi ý tạm từ phần máy chấm; Viết/Nói thầy chấm sau.
-    const xepLop = body.xepLop ? goiYXepLop(body.xepLop) : null
+    // Bài 3-4 điểm máy chấm cao (Long 02/12/2026): AI chấm nháp 4 câu dịch ngay lúc nộp để quyết định mời làm tiếp bài 4-5.
+    let dich34: KetQuaDich | null = null
+    const xl = body.xepLop as XepLopPayload | undefined
+    if (xl && Number(xl.code) === 34 && !(xl.chuaLam ?? 0)) {
+      const tong = Object.values(xl.categories || {}).reduce((a, d) => a + (d?.score ?? 0), 0)
+      if (tong >= LEN_45_TU_34.tong) {
+        const open = (body.openAnswers || {}) as Record<string, string>
+        const traLoi = Object.fromEntries(
+          Object.entries(open)
+            .filter(([k]) => k.startsWith('dich:'))
+            .map(([k, v]) => [k.slice(5), String(v ?? '')])
+        )
+        dich34 = await chamDich34(traLoi)
+      }
+    }
+    const xepLop = xl ? goiYXepLop(xl, { dich34 }) : null
+    // Bài làm tiếp ngay sau bài chính (vd 3-4 → 4-5): ghi nối vào cột phần thêm, không đè điểm bài trước.
+    const noiTiep = Number(body.noiTiep) || 0
 
     // Calculate suggested class from actual test scores + exam date
     const suggestedClass = xepLop ? xepLop.suggestedClass : suggestClassFromScores(
@@ -85,7 +103,8 @@ export async function POST(req: NextRequest) {
       writingTask2:   body.writingTask2,
       recordingUrl:   body.recordingUrl,
       suggestedClass,
-      testTypeLabel:  body.testTypeLabel || undefined,
+      testTypeLabel:  body.testTypeLabel ? `${body.testTypeLabel}${noiTiep ? ` · làm tiếp sau bài ${String(noiTiep).replace(/^(\d)(\d)$/, '$1-$2')}` : ''}` : undefined,
+      ghiVaoPhanThem: noiTiep > 0,
       detail:         xepLop?.detail,
       submittedAt:    new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
     }
@@ -96,7 +115,8 @@ export async function POST(req: NextRequest) {
     // Send email to Long (skip only when Resend key is a placeholder)
     // Bài xếp lớp chính 3-4/4-5/5-6 (Long 17/11/2026): KHÔNG gửi thư ở đây — mỗi em chỉ 1 thư, do máy đề xuất xếp lớp
     // (routine mỗi giờ 7h10–22h10) gửi sau khi so lịch rảnh và ghi ô P. Phần nâng cao / phần thêm vẫn gửi thư như cũ.
-    const routineSendsMail = [34, 45, 56].includes(Number(body.testLevel))
+    // Bài làm tiếp (vd 4-5 sau bài 3-4) gửi thư như phần thêm: máy xếp lớp có thể đã chạy xong cho bài trước.
+    const routineSendsMail = [34, 45, 56].includes(Number(body.testLevel)) && !noiTiep
     if (canSendMail() && !routineSendsMail) {
       const extras: EmailExtras = {
         examDate,
@@ -135,7 +155,9 @@ export async function POST(req: NextRequest) {
       success: true,
       suggestedClass,
       // Bài 5-6: Nghe + Đọc cao → trang làm bài chuyển thẳng sang phần thêm 20 phút (Long 02/12/2026).
-      moiPhanThem: xepLop?.moiPhanThem === true,
+      // Web mời làm tiếp ngay (Long 02/12/2026): 34 → bài 4-5, 45 → phần nâng cao, 56 → phần thêm.
+      moiTiep: xepLop?.moiTiep ?? null,
+      moiTiepDiem: xepLop?.moiTiepDiem ?? null,
       specialNotice: specialNotice || null,
       levelFeedback,
       writingFeedback: {

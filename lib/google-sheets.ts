@@ -152,7 +152,11 @@ export interface TestSubmission {
   /** Bài xếp lớp: chữ ghi vào cột F (vd "xếp lớp 3-4") + chi tiết từng phần ghi vào cột "CHI TIẾT BÀI XẾP LỚP MỚI" (phần khó: cột "PHẦN NÂNG CAO"). */
   testTypeLabel?: string
   detail?:        string
+  /** Bài làm tiếp ngay sau bài chính (vd 4-5 sau 3-4, Long 02/12/2026): ghi NỐI vào cột "PHẦN NÂNG CAO" như phần thêm, không đè điểm bài trước. */
+  ghiVaoPhanThem?: boolean
 }
+
+const laPhanThem = (d: TestSubmission) => XEP_LOP_EXTRA.includes(d.testLevel) || !!d.ghiVaoPhanThem
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
@@ -166,7 +170,7 @@ function buildUpdateRanges(
   const t = quotedTab
   // Always write all score columns G-O so old data from a different test type gets cleared
   const writing = [data.writingTask1, data.writingTask2].filter(Boolean).join('\n---\n')
-  if (XEP_LOP_EXTRA.includes(data.testLevel)) {
+  if (laPhanThem(data)) {
     return [{ range: `${t}!${colLetter(xl.extra)}${r}`, values: [[extraCell(data)]] }]
   }
   if (XEP_LOP_MAIN.includes(data.testLevel)) {
@@ -207,13 +211,13 @@ function putAt(row: string[], index0: number, value: string): string[] {
 }
 
 function buildNewRow(data: TestSubmission, xl: XepLopCols = XEP_LOP_DEFAULT): string[] {
-  if (XEP_LOP_MAIN.includes(data.testLevel)) {
+  if (XEP_LOP_MAIN.includes(data.testLevel) && !data.ghiVaoPhanThem) {
     // A…O: điểm chính ở G/H/K/L, bài viết N, ghi âm O; chi tiết vào cột "CHI TIẾT BÀI XẾP LỚP MỚI"
     return putAt(['', data.studentName, 'Đã làm test', '', data.submittedAt, data.testTypeLabel || '',
       data.grammarScore || '', data.vocabScore || '', '', '', data.readingScore || '', data.listeningScore || '', '',
       joinWriting(data), data.recordingUrl || ''], xl.detail, data.detail || '')
   }
-  if (XEP_LOP_EXTRA.includes(data.testLevel)) {
+  if (laPhanThem(data)) {
     // chưa có dòng của em (hiếm): tạo dòng mới chỉ có tên + cột "PHẦN NÂNG CAO"
     return putAt(['', data.studentName, 'Đã làm test', '', data.submittedAt], xl.extra, extraCell(data))
   }
@@ -381,6 +385,19 @@ export async function saveTestResult(data: TestSubmission): Promise<void> {
 
   if (targetRow) {
     const updateData = buildUpdateRanges(data, targetRow, SCORES_TAB, xl)
+    // Phần thêm / bài làm tiếp: NỐI dưới nội dung đã có của ô (em có thể làm 2 bài tiếp nhau: 4-5 rồi phần nâng cao).
+    if (laPhanThem(data)) {
+      try {
+        const cell = `${SCORES_TAB}!${colLetter(xl.extra)}${targetRow}`
+        const cu = (await sheets.spreadsheets.values.get({ spreadsheetId: SHEET_ID, range: cell })).data.values?.[0]?.[0]
+        if (cu && String(cu).trim()) updateData[0].values = [[`${cu}
+
+────────
+${updateData[0].values[0][0]}`]]
+      } catch (err) {
+        console.error('saveTestResult: đọc ô phần thêm cũ lỗi, ghi đè:', err)
+      }
+    }
     await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId: SHEET_ID,
       requestBody: { valueInputOption: 'RAW', data: updateData },
