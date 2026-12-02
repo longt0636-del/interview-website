@@ -30,6 +30,8 @@ export interface OpenTask {
   maxWords?: number
   audioSrc?: string // ví dụ phần chép chính tả có file nghe riêng
   bullets?: string[] // gợi ý / câu hỏi gợi ý
+  imageSrc?: string // biểu đồ của đề (Task 1), hiện ngay dưới đề
+  imageAlt?: string
   /** Cột trong sổ: viết → N (gộp mọi phần thầy chấm), riêng phần "ngu-phap" vẫn ghi vào N nhưng tính vào mục Ngữ pháp. */
   category: 'viet' | 'ngu-phap' | 'tu-vung' | 'nghe'
 }

@@ -111,15 +111,11 @@ export function goiYXepLop(p: XepLopPayload): GoiY {
         : 'vào lớp đang học từ đầu Unit 4 (nếu phần chính đủ) hoặc lớp mới'
     feedback = { headline: 'Đã nhận phần nâng cao', detail: 'Thầy cô sẽ xem kết quả để chọn đúng lớp Căn Bản cho em.' }
   } else if (p.code === 561) {
+    // Từ 02/12/2026 phần thêm chỉ còn Task 1 rút gọn (overview + thân bài), không có phần máy chấm — thầy tự chấm.
     lop = CI
-    parts.push(`Tổng ${f(tong)}`)
-    note =
-      tong.score >= 11
-        ? 'phần thêm ≥ 75%: xét khoá 6-7 nếu Viết ≥ 6.5 và Nói ≥ 6.0'
-        : tong.score >= 9
-        ? 'có thể vào khối Task 1 (từ buổi 46) nếu Viết ≥ 6.0'
-        : 'giữ lớp Complete theo bài chính'
-    feedback = { headline: 'Đã nhận phần thêm', detail: 'Thầy cô sẽ xem kết quả để chọn đúng lớp cho em.' }
+    parts.push('Task 1 rút gọn (overview + thân bài)')
+    note = 'thầy chấm Task 1: em theo được lớp đang ở khối Task 1 (buổi 46+) hay nên học Task 1 từ đầu'
+    feedback = { headline: 'Đã nhận phần thêm', detail: 'Thầy cô sẽ đọc bài Task 1 của em để chọn đúng lớp cho em.' }
   }
 
   const thieu = p.chuaLam ?? 0

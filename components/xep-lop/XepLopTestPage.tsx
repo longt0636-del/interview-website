@@ -272,6 +272,12 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
               </ul>
             )}
           </div>
+          {task.imageSrc && (
+            <div className="border border-gray-200 rounded-lg overflow-hidden mb-2 bg-white">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={task.imageSrc} alt={task.imageAlt || ''} className="w-full h-auto max-w-xl mx-auto" />
+            </div>
+          )}
           <textarea
             id={k}
             value={v}
@@ -369,8 +375,9 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
             </p>
             <p className="text-sm mt-2 leading-relaxed">
               Em làm rất tốt: Nghe <strong className="font-mono">{moi.nghe}</strong>, Đọc{' '}
-              <strong className="font-mono">{moi.doc}</strong>. Thầy cô mời em làm tiếp phần thêm khoảng 20 phút ngay bây giờ
-              để biết em có thể học lớp cao hơn không. Phần này khó hơn bài chính, sai nhiều cũng không sao.
+              <strong className="font-mono">{moi.doc}</strong>. Thầy cô mời em làm tiếp phần thêm khoảng 10 phút ngay bây giờ:
+              viết overview và thân bài cho một biểu đồ Task 1, để biết em theo được lớp đang học Task 1 không. Viết chưa xong
+              vẫn nộp được.
             </p>
             <a
               href="/result"
@@ -389,7 +396,9 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
             {test.intro.map((t) => (
               <li key={t}>{t}</li>
             ))}
-            {test.parts.some((p) => p.type === 'open') || test.speaking.length > 0 ? (
+            {autoParts.length === 0 ? (
+              <li>Viết ngay vào ô bên dưới, xong bấm nút Nộp ở cuối trang.</li>
+            ) : test.parts.some((p) => p.type === 'open') || test.speaking.length > 0 ? (
               <li>Phần Nghe, Đọc, trắc nghiệm: bấm vào từng thẻ, làm xong bấm &quot;Hoàn thành&quot;. Phần viết và ghi âm làm ngay trên trang này.</li>
             ) : (
               <li>Bấm vào từng thẻ, làm xong bấm &quot;Hoàn thành&quot;, rồi bấm nút Nộp ở cuối trang.</li>
@@ -397,6 +406,7 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
           </ul>
         </div>
 
+        {autoParts.length > 0 && (
         <div className="space-y-3 mb-8">
           <h2 className="font-semibold text-gray-700 text-sm uppercase tracking-wide">Phần máy chấm</h2>
           {autoParts.map(({ section, category }) => {
@@ -423,6 +433,7 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
             )
           })}
         </div>
+        )}
 
         {active && sectionById[active] && (
           <ReadingListeningExercise
