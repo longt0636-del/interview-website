@@ -122,10 +122,70 @@ function joinWriting(data: TestSubmission): string {
   return [data.writingTask1, data.writingTask2].filter(Boolean).join('\n---\n')
 }
 
+// Link xem bài làm chi tiết (Long 09/12/2026): dòng đầu ô chi tiết bài xếp lớp / đầu khối phần làm tiếp.
+const dongLink = (data: TestSubmission) => (data.linkBaiLam ? `Xem bài làm: ${data.linkBaiLam}` : '')
+
 function extraCell(data: TestSubmission): string {
-  return [`${data.testTypeLabel || ''} · ${data.submittedAt}`, data.detail, joinWriting(data), data.recordingUrl]
+  return [dongLink(data), `${data.testTypeLabel || ''} · ${data.submittedAt}`, data.detail, joinWriting(data), data.recordingUrl]
     .filter(Boolean)
     .join('\n')
+}
+
+/** Chữ ghi vào ô "CHI TIẾT BÀI XẾP LỚP MỚI" của bài chính: dòng link (nếu có) + chi tiết từng phần. */
+function detailCell(data: TestSubmission): string {
+  return [dongLink(data), data.detail].filter(Boolean).join('\n')
+}
+
+// sheetId của tab Khảo sát test (cần cho lệnh định dạng ô) — đọc một lần mỗi phiên máy chủ.
+let scoresSheetId: number | null = null
+async function getScoresSheetId(sheets: ReturnType<typeof getSheets>): Promise<number | null> {
+  if (scoresSheetId !== null) return scoresSheetId
+  const res = await sheets.spreadsheets.get<{ sheets?: Array<{ properties?: { sheetId?: number; title?: string } }> }>({
+    spreadsheetId: SHEET_ID,
+    fields: 'sheets.properties(sheetId,title)',
+  })
+  const tab = res.data.sheets?.find((s) => s.properties?.title === SCORES_TAB)
+  scoresSheetId = tab?.properties?.sheetId ?? null
+  return scoresSheetId
+}
+
+/**
+ * Biến mọi dòng "Xem bài làm: <link>" trong ô thành link bấm được (chữ ghi bằng RAW thì Google Sheets không tự nhận link;
+ * ô phần làm tiếp có thể có 2 link của 2 bài nối nhau). Ghi lại đúng chữ của ô kèm các đoạn định dạng có link.
+ * Lỗi thì bỏ qua: chữ link vẫn nằm trong ô, chép ra trình duyệt được.
+ */
+async function ganLinkTrongO(sheets: ReturnType<typeof getSheets>, row1: number, col0: number, text: string): Promise<void> {
+  const runs: Array<{ startIndex: number; format: Record<string, unknown> }> = []
+  let last = 0
+  for (const m of text.matchAll(/Xem bài làm: (https?:\/\/\S+)/g)) {
+    const start = m.index ?? 0
+    const end = start + m[0].length
+    if (start > last) runs.push({ startIndex: last, format: {} })
+    runs.push({ startIndex: start, format: { link: { uri: m[1] } } })
+    last = end
+  }
+  if (!runs.length) return
+  if (last < text.length) runs.push({ startIndex: last, format: {} })
+  try {
+    const sheetId = await getScoresSheetId(sheets)
+    if (sheetId === null) return
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        requests: [
+          {
+            updateCells: {
+              range: { sheetId, startRowIndex: row1 - 1, endRowIndex: row1, startColumnIndex: col0, endColumnIndex: col0 + 1 },
+              rows: [{ values: [{ userEnteredValue: { stringValue: text }, textFormatRuns: runs }] }],
+              fields: 'userEnteredValue,textFormatRuns',
+            },
+          },
+        ],
+      },
+    })
+  } catch (err) {
+    console.error('saveTestResult: gắn link bài làm vào ô lỗi (chữ link vẫn còn trong ô):', err)
+  }
 }
 
 const TEST_TYPE_LABEL: Record<number, string> = {
@@ -154,6 +214,8 @@ export interface TestSubmission {
   detail?:        string
   /** Bài làm tiếp ngay sau bài chính (vd 4-5 sau 3-4, Long 02/12/2026): ghi NỐI vào cột "PHẦN NÂNG CAO" như phần thêm, không đè điểm bài trước. */
   ghiVaoPhanThem?: boolean
+  /** Link trang xem bài làm chi tiết (bài xếp lớp, từ 09/12/2026) — ghi ở dòng đầu ô chi tiết / đầu khối phần làm tiếp. */
+  linkBaiLam?: string
 }
 
 const laPhanThem = (d: TestSubmission) => XEP_LOP_EXTRA.includes(d.testLevel) || !!d.ghiVaoPhanThem
@@ -186,7 +248,7 @@ function buildUpdateRanges(
       { range: `${t}!${c.LISTEN_S2}${r}`,      values: [['']] },
       { range: `${t}!${c.WRITING}${r}`,        values: [[writing]] },
       { range: `${t}!${c.SPEAKING}${r}`,       values: [[data.recordingUrl || '']] },
-      { range: `${t}!${colLetter(xl.detail)}${r}`, values: [[data.detail || '']] },
+      { range: `${t}!${colLetter(xl.detail)}${r}`, values: [[detailCell(data)]] },
     ]
   }
   return [
@@ -215,7 +277,7 @@ function buildNewRow(data: TestSubmission, xl: XepLopCols = XEP_LOP_DEFAULT): st
     // A…O: điểm chính ở G/H/K/L, bài viết N, ghi âm O; chi tiết vào cột "CHI TIẾT BÀI XẾP LỚP MỚI"
     return putAt(['', data.studentName, 'Đã làm test', '', data.submittedAt, data.testTypeLabel || '',
       data.grammarScore || '', data.vocabScore || '', '', '', data.readingScore || '', data.listeningScore || '', '',
-      joinWriting(data), data.recordingUrl || ''], xl.detail, data.detail || '')
+      joinWriting(data), data.recordingUrl || ''], xl.detail, detailCell(data))
   }
   if (laPhanThem(data)) {
     // chưa có dòng của em (hiếm): tạo dòng mới chỉ có tên + cột "PHẦN NÂNG CAO"
@@ -402,13 +464,23 @@ ${updateData[0].values[0][0]}`]]
       spreadsheetId: SHEET_ID,
       requestBody: { valueInputOption: 'RAW', data: updateData },
     })
+    // Dòng "Xem bài làm: …" thành link bấm được (bài xếp lớp, từ 09/12/2026).
+    if (data.linkBaiLam) {
+      if (laPhanThem(data)) await ganLinkTrongO(sheets, targetRow, xl.extra, updateData[0].values[0][0])
+      else if (XEP_LOP_MAIN.includes(data.testLevel)) await ganLinkTrongO(sheets, targetRow, xl.detail, detailCell(data))
+    }
   } else {
     const newRow = buildNewRow(data, xl)
-    await sheets.spreadsheets.values.append({
+    const res = await sheets.spreadsheets.values.append<{ updates?: { updatedRange?: string } }>({
       spreadsheetId: SHEET_ID,
       range: `${SCORES_TAB}!A:${colLetter(Math.max(15, newRow.length) - 1)}`,
       valueInputOption: 'RAW',
       requestBody: { values: [newRow] },
     })
+    const row = Number(/!\D+(\d+)/.exec(res.data?.updates?.updatedRange || '')?.[1]) || 0
+    if (data.linkBaiLam && row) {
+      if (laPhanThem(data)) await ganLinkTrongO(sheets, row, xl.extra, extraCell(data))
+      else if (XEP_LOP_MAIN.includes(data.testLevel)) await ganLinkTrongO(sheets, row, xl.detail, detailCell(data))
+    }
   }
 }

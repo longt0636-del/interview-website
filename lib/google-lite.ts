@@ -160,6 +160,14 @@ export function sheetsClient(sa: GoogleAuth, scopes = ['https://www.googleapis.c
   const enc = encodeURIComponent
   return {
     spreadsheets: {
+      // Đọc thông tin sổ (vd sheetId của từng tab) + sửa định dạng ô (vd gắn link vào một đoạn chữ trong ô).
+      get: <T = unknown>(p: Params & { spreadsheetId: string }) =>
+        call<T>(sa, scopes, `${SHEETS}/${enc(p.spreadsheetId)}${query(p, ['spreadsheetId', 'requestBody'])}`),
+      batchUpdate: <T = unknown>(p: Params & { spreadsheetId: string }) =>
+        call<T>(sa, scopes, `${SHEETS}/${enc(p.spreadsheetId)}:batchUpdate`, {
+          method: 'POST',
+          body: JSON.stringify(p.requestBody ?? {}),
+        }),
       values: {
         get: <T = { values?: string[][] }>(p: Params & { spreadsheetId: string; range: string }) =>
           call<T>(sa, scopes, `${SHEETS}/${enc(p.spreadsheetId)}/values/${enc(p.range)}${query(p, ['spreadsheetId', 'range', 'requestBody'])}`),

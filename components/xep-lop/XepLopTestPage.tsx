@@ -251,6 +251,15 @@ export function XepLopTestPage({ test }: { test: XepLopTest }) {
           openAnswers: open,
           // Bài này làm tiếp ngay sau bài nào (máy chủ ghi nối vào cột phần thêm, không đè điểm bài trước).
           noiTiep: moi ? moi.from : undefined,
+          // Bài làm chi tiết (Long 09/12/2026): từng câu em chọn/gõ + thời gian từng phần + link ghi âm, máy chủ cất lại
+          // để thầy bấm link trong sổ xem đúng bài em đã làm.
+          baiLam: Object.fromEntries(
+            autoParts.map((a) => {
+              const ex = exerciseStates[a.section.id]
+              return [a.section.id, { answers: ex?.answers ?? {}, seconds: ex?.seconds ?? 0, submitted: !!scores[a.section.id] }]
+            })
+          ),
+          speaking,
         }),
       })
       if (!res.ok) throw new Error()

@@ -51,3 +51,6 @@ next-env.d.ts
 .wrangler/
 .dev.vars*
 .videos-ngoai-build/
+
+# bài làm chi tiết khi chạy next dev trên máy (lib/bai-lam.ts)
+/.bai-lam-dev/

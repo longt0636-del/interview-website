@@ -11,6 +11,7 @@ import {
 } from '@/lib/test-logic'
 import { goiYXepLop, LEN_45_TU_34, type XepLopPayload } from '@/lib/xep-lop/goi-y'
 import { chamDich34, type KetQuaDich } from '@/lib/xep-lop/cham-dich'
+import { luuBaiLam, linkBaiLam, type BaiLamRecord } from '@/lib/bai-lam'
 
 // 26/10/2026: trên Cloudflare không có khoá Resend — email gửi bằng Gmail của thầy (xem sendMail trong lib/email.ts).
 // Trước đây chỉ kiểm khoá Resend nên từ lúc chuyển sang Cloudflare email kết quả bị bỏ qua.
@@ -95,6 +96,31 @@ export async function POST(req: NextRequest) {
       listeningScore: body.listeningScore,
     })
 
+    const submittedAt = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
+
+    // Bài xếp lớp: cất nguyên bài làm (từng câu, thời gian, ghi âm) để thầy bấm link trong sổ xem lại (Long 09/12/2026).
+    // Cất lỗi → bài vẫn ghi sổ như cũ, chỉ thiếu link.
+    let linkBai: string | undefined
+    if (xl) {
+      const rec: BaiLamRecord = {
+        v: 1,
+        code: Number(xl.code),
+        studentName: String(body.studentName || ''),
+        studentPhone: String(body.studentPhone || ''),
+        submittedAt,
+        submittedIso: new Date().toISOString(),
+        noiTiep: noiTiep || undefined,
+        suggestedClass: xepLop?.suggestedClass,
+        auto: (body.baiLam && typeof body.baiLam === 'object' ? body.baiLam : {}) as BaiLamRecord['auto'],
+        open: (body.openAnswers && typeof body.openAnswers === 'object' ? body.openAnswers : {}) as Record<string, string>,
+        speaking: (body.speaking && typeof body.speaking === 'object' ? body.speaking : {}) as Record<string, string>,
+        missingParts: Array.isArray(body.missingParts) ? body.missingParts : [],
+        dich34,
+      }
+      const id = await luuBaiLam(rec)
+      if (id) linkBai = linkBaiLam(id, req.nextUrl.origin)
+    }
+
     const submission: TestSubmission = {
       studentName:    body.studentName   || '',
       studentPhone:   body.studentPhone  || '',
@@ -112,7 +138,8 @@ export async function POST(req: NextRequest) {
       testTypeLabel:  body.testTypeLabel ? `${body.testTypeLabel}${noiTiep ? ` · làm tiếp sau bài ${String(noiTiep).replace(/^(\d)(\d)$/, '$1-$2')}` : ''}` : undefined,
       ghiVaoPhanThem: noiTiep > 0,
       detail:         xepLop?.detail,
-      submittedAt:    new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+      linkBaiLam:     linkBai,
+      submittedAt,
     }
 
     // Save to Google Sheet
